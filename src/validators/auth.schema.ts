@@ -10,6 +10,7 @@ import { z } from "zod";
 
 export const registerSchema = z.object({
   email: z.email("A valid email address is required").toLowerCase().trim(),
+  inviteCode: z.string().max(256).optional(),
 
   /**
    * Length is the only rule enforced.

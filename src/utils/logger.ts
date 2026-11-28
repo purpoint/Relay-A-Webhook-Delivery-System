@@ -20,6 +20,7 @@ export const logger = pino({
       "req.headers['x-api-key']",
       "req.headers.cookie",
       "*.password",
+      "*.inviteCode",
       "*.passwordHash",
       "*.secret",
       "*.apiKey",

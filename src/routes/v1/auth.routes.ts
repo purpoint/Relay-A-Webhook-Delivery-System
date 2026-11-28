@@ -9,7 +9,8 @@ import {
   refreshSession,
 } from "../../services/session.service.js";
 import { success } from "../../utils/response.js";
-import { UnauthorizedError } from "../../utils/errors.js";
+import { ForbiddenError, UnauthorizedError } from "../../utils/errors.js";
+import { secureCompare } from "../../utils/crypto.js";
 import { env } from "../../config/env.js";
 import { requireUser } from "../../middleware/authenticate.js";
 
@@ -49,7 +50,13 @@ export async function authRoutes(app: AppInstance): Promise<void> {
       },
     },
     async (request, reply) => {
-      const { email, password } = registerSchema.parse(request.body);
+      const { email, password, inviteCode } = registerSchema.parse(request.body);
+      if (
+        env.REGISTRATION_INVITE_CODE &&
+        !secureCompare(inviteCode ?? "", env.REGISTRATION_INVITE_CODE)
+      ) {
+        throw new ForbiddenError("A valid invite code is required to create an account.");
+      }
 
       const { user } = await register(email, password);
       const token = await signToken(app, user.id, user.email);

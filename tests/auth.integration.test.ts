@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { buildApp } from "../src/app.js";
 import { prisma } from "../src/config/database.js";
+import { env } from "../src/config/env.js";
 import type { AppInstance } from "../src/types/app.js";
 
 /**
@@ -46,6 +47,34 @@ function bearer(token: string) {
 }
 
 describe("POST /api/v1/auth/register", () => {
+  it("requires the configured invite code without affecting sign-in", async () => {
+    const previous = env.REGISTRATION_INVITE_CODE;
+    const inviteCode = "a-test-invite-code-longer-than-thirty-two-characters";
+    env.REGISTRATION_INVITE_CODE = inviteCode;
+    try {
+      const email = "invited@example.com";
+      const password = "correct-horse-battery";
+      expect((await registerUser(email, password)).statusCode).toBe(403);
+      for (const [code, expectedStatus] of [["wrong", 403], [inviteCode, 201]] as const) {
+        const response = await app.inject({
+          method: "POST",
+          url: "/api/v1/auth/register",
+          payload: { email, password, inviteCode: code },
+        });
+        expect(response.statusCode).toBe(expectedStatus);
+        expect(response.body).not.toContain(inviteCode);
+      }
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        payload: { email, password },
+      });
+      expect(login.statusCode).toBe(200);
+    } finally {
+      env.REGISTRATION_INVITE_CODE = previous;
+    }
+  });
+
   it("creates a user and returns a token", async () => {
     const res = await registerUser("ada@example.com");
 

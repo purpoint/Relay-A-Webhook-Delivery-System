@@ -9,6 +9,7 @@ export function Auth({ onSignedIn }: Props) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -19,7 +20,9 @@ export function Auth({ onSignedIn }: Props) {
 
     try {
       const user =
-        mode === "login" ? await login(email, password) : await register(email, password);
+        mode === "login"
+          ? await login(email, password)
+          : await register(email, password, inviteCode.trim() || undefined);
       onSignedIn(user);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Something went wrong");
@@ -53,9 +56,20 @@ export function Auth({ onSignedIn }: Props) {
           required
         />
         {mode === "register" && (
-          <p className="muted" style={{ marginTop: 8 }}>
-            Use at least 12 characters.
-          </p>
+          <>
+            <p className="muted" style={{ marginTop: 8 }}>
+              Use at least 12 characters.
+            </p>
+            <label htmlFor="invite-code">Invite code, if required</label>
+            <input
+              id="invite-code"
+              type="password"
+              autoComplete="off"
+              value={inviteCode}
+              maxLength={256}
+              onChange={(event) => setInviteCode(event.target.value)}
+            />
+          </>
         )}
 
         {error && (

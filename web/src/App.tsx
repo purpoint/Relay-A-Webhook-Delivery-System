@@ -15,6 +15,7 @@ import { Monitor } from "./Monitor";
 type View = "benchmark" | "live";
 type Phase = "restoring" | "signed-out" | "signed-in";
 const benchmarkOnly = import.meta.env.VITE_BENCHMARK_ONLY === "true";
+const hostedLiveUrl = import.meta.env.VITE_LIVE_MONITOR_URL;
 
 function currentView(): View {
   return !benchmarkOnly && window.location.hash === "#live" ? "live" : "benchmark";
@@ -49,6 +50,7 @@ export function App() {
           </a>
           {benchmarkOnly ? (
             <nav className="site-nav" aria-label="Project">
+              {hostedLiveUrl && <a href={hostedLiveUrl}>Live monitor</a>}
               <a href="https://github.com/purpoint/Relay-A-Webhook-Delivery-System">
                 View on GitHub
               </a>

@@ -48,7 +48,10 @@ interface RequestOptions {
   retrying?: boolean;
 }
 
-async function rawRequest<T>(path: string, options: RequestOptions = {}): Promise<Response> {
+async function rawRequest<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<Response> {
   return fetch(path, {
     method: options.method ?? "GET",
     headers: {
@@ -157,10 +160,14 @@ export async function login(email: string, password: string): Promise<User> {
   return data.user;
 }
 
-export async function register(email: string, password: string): Promise<User> {
+export async function register(
+  email: string,
+  password: string,
+  inviteCode?: string,
+): Promise<User> {
   const data = await api<{ user: User; token: string }>("/api/v1/auth/register", {
     method: "POST",
-    body: { email, password },
+    body: { email, password, inviteCode },
   });
 
   setAccessToken(data.token);

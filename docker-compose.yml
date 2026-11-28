@@ -38,8 +38,10 @@ services:
       retries: 10
 
   migrate:
-    build: .
-    command: npx prisma migrate deploy
+    build:
+      context: .
+      target: builder
+    command: npm run db:deploy
     environment:
       DATABASE_URL: postgresql://relay:relay@postgres:5432/relay?schema=public
     depends_on:

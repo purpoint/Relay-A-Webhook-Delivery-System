@@ -18,7 +18,8 @@ export function Auth({ onSignedIn }: Props) {
     setError(null);
 
     try {
-      const user = mode === "login" ? await login(email, password) : await register(email, password);
+      const user =
+        mode === "login" ? await login(email, password) : await register(email, password);
       onSignedIn(user);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Something went wrong");
@@ -28,60 +29,58 @@ export function Auth({ onSignedIn }: Props) {
   }
 
   return (
-    <div className="auth-wrap">
-      <div className="auth-card panel">
-        <h1>Relay</h1>
-        <p className="subtitle" style={{ marginBottom: 0 }}>
-          {mode === "login" ? "Sign in to view the execution window." : "Create an account."}
-        </p>
+    <div className="auth-card panel">
+      <h2>{mode === "login" ? "Sign in to Relay" : "Create an account"}</h2>
 
-        <form onSubmit={(e) => void submit(e)}>
-          <label htmlFor="email">Email</label>
-          <input
-            id="email"
-            type="email"
-            value={email}
-            autoComplete="username"
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
+      <form onSubmit={(e) => void submit(e)}>
+        <label htmlFor="email">Email</label>
+        <input
+          id="email"
+          type="email"
+          value={email}
+          autoComplete="username"
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
 
-          <label htmlFor="password">Password</label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-          {mode === "register" && (
-            <p className="muted" style={{ marginTop: 8 }}>
-              At least 12 characters. No symbol or capital required — length is what
-              matters, and composition rules push people towards weaker passwords.
-            </p>
-          )}
+        <label htmlFor="password">Password</label>
+        <input
+          id="password"
+          type="password"
+          value={password}
+          autoComplete={mode === "login" ? "current-password" : "new-password"}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+        {mode === "register" && (
+          <p className="muted" style={{ marginTop: 8 }}>
+            Use at least 12 characters.
+          </p>
+        )}
 
-          {error && <div className="error">{error}</div>}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
 
-          <button className="full" type="submit" disabled={busy}>
-            {busy ? "Working…" : mode === "login" ? "Sign in" : "Create account"}
-          </button>
-        </form>
+        <button className="primary full" type="submit" disabled={busy}>
+          {busy ? "Working…" : mode === "login" ? "Sign in" : "Create account"}
+        </button>
+      </form>
 
-        <p className="switch">
-          {mode === "login" ? "No account? " : "Already have one? "}
-          <button
-            type="button"
-            onClick={() => {
-              setMode(mode === "login" ? "register" : "login");
-              setError(null);
-            }}
-          >
-            {mode === "login" ? "Create one" : "Sign in"}
-          </button>
-        </p>
-      </div>
+      <p className="switch">
+        {mode === "login" ? "No account? " : "Already have one? "}
+        <button
+          type="button"
+          onClick={() => {
+            setMode(mode === "login" ? "register" : "login");
+            setError(null);
+          }}
+        >
+          {mode === "login" ? "Create one" : "Sign in"}
+        </button>
+      </p>
     </div>
   );
 }

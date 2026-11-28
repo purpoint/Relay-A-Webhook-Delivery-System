@@ -1,283 +1,283 @@
 #!/usr/bin/env node
-/**
- * The demonstration the whole project exists for.
- *
- * Publishes a large backlog at an endpoint that is deliberately failing, then
- * samples Postgres and Redis while the scheduler and workers run. The claim
- * under test is one number:
- *
- *   Postgres holds every delivery. Redis never exceeds EXECUTION_WINDOW_SIZE.
- *
- * Run everything in separate shells:
- *
- *   node scripts/receiver.mjs
- *   npm run dev
- *   npm run dev:scheduler
- *   npm run dev:worker
- *   node scripts/load-test.mjs --events 50000
- *
- * Then, once the backlog has built:
- *
- *   echo ok > /tmp/relay-receiver-mode
- *
- * and watch it drain without anything being restarted.
- */
-import { execSync } from "node:child_process";
+import "dotenv/config";
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import { Redis } from "ioredis";
+import pg from "pg";
 
-const args = new Map();
-for (let i = 2; i < process.argv.length; i += 2) {
-  args.set(process.argv[i].replace(/^--/, ""), process.argv[i + 1]);
+const { Client } = pg;
+const { values } = parseArgs({
+  options: {
+    events: { type: "string" },
+    batch: { type: "string" },
+    samples: { type: "string" },
+    interval: { type: "string" },
+    api: { type: "string" },
+    receiver: { type: "string" },
+    email: { type: "string" },
+    password: { type: "string" },
+  },
+});
+
+function positiveInt(value, label) {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 1) {
+    throw new Error(`${label} must be a positive integer`);
+  }
+  return number;
 }
 
-const EVENTS = Number(args.get("events") ?? 50_000);
-const BATCH = Number(args.get("batch") ?? 250);
-const SAMPLES = Number(args.get("samples") ?? 40);
-const INTERVAL_MS = Number(args.get("interval") ?? 2000);
-const API = args.get("api") ?? `http://localhost:${process.env.PORT ?? 3100}`;
-const WINDOW = Number(process.env.EXECUTION_WINDOW_SIZE ?? 5000);
-const RECEIVER = args.get("receiver") ?? "http://127.0.0.1:4000/hook";
+function requiredEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error(`Set ${name} to the same value Relay uses`);
+  return value;
+}
 
-const sh = (c) => execSync(c, { encoding: "utf8" }).trim();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const events = positiveInt(values.events ?? 50_000, "--events");
+const batchSize = positiveInt(values.batch ?? 100, "--batch");
+const samples = positiveInt(values.samples ?? 180, "--samples");
+const interval = positiveInt(values.interval ?? 2000, "--interval");
+const capacity = positiveInt(
+  process.env.EXECUTION_WINDOW_SIZE ?? 5000,
+  "EXECUTION_WINDOW_SIZE",
+);
+const apiUrl = values.api ?? `http://127.0.0.1:${process.env.PORT ?? 3000}`;
+const receiver =
+  values.receiver ?? `http://127.0.0.1:${process.env.RECEIVER_PORT ?? 4000}/hook`;
+const modeFile = process.env.RECEIVER_MODE_FILE ?? "/tmp/relay-receiver-mode";
+const email = values.email;
+const password = process.env.RELAY_LOAD_TEST_PASSWORD ?? values.password;
 
-async function api(path, { method = "GET", token, apiKey, body } = {}) {
-  const res = await fetch(`${API}${path}`, {
-    method,
+async function api(path, { token, apiKey, body, expected = 201 } = {}) {
+  const response = await fetch(new URL(`/api/v1${path}`, apiUrl), {
+    method: "POST",
     headers: {
       "content-type": "application/json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(apiKey ? { "x-api-key": apiKey } : {}),
     },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
   });
-  const json = await res.json().catch(() => null);
-  if (!res.ok && res.status !== 202) {
-    throw new Error(`${method} ${path} → ${res.status} ${JSON.stringify(json)}`);
+  const payload = await response.json();
+  if (response.status !== expected) {
+    const hint =
+      response.status === 429
+        ? " Raise INGEST_RATE_LIMIT_MAX before starting Relay."
+        : "";
+    throw new Error(`${path} returned HTTP ${response.status}.${hint}`);
   }
-  return json.data;
+  return payload.data;
 }
 
-/**
- * Prepare an account to publish into.
- *
- * By default this creates a throwaway account, which is right when the script
- * runs on its own. But the monitor page shows delivery counts for **one
- * project**, so publishing into a fresh account means watching your own
- * project sit at zero while the numbers land somewhere invisible. Pass
- * `--email` and `--password` to publish into an account you are signed into,
- * and the page will show what this script is doing.
- */
 async function setUp() {
-  const email = args.get("email");
-  const password = args.get("password");
-
-  if (email && password) {
-    return setUpExisting(email, password);
+  if (Boolean(email) !== Boolean(password)) {
+    throw new Error(
+      "Supply both --email and RELAY_LOAD_TEST_PASSWORD to use an existing account",
+    );
   }
 
-  const throwaway = `load-${Date.now()}@relay.test`;
-
-  const { token } = await api("/api/v1/auth/register", {
-    method: "POST",
-    body: { email: throwaway, password: "correct-horse-battery-staple" },
+  const account = email
+    ? { email, password }
+    : { email: `load-${randomUUID()}@relay.test`, password: randomUUID() };
+  const { token } = await api(email ? "/auth/login" : "/auth/register", {
+    body: account,
+    expected: email ? 200 : 201,
   });
 
-  const project = await api("/api/v1/projects", {
-    method: "POST",
+  // A fresh project keeps counts scoped to this run and limits fan-out to the
+  // benchmark receiver, even when the account already owns other webhooks.
+  const { id: projectId, name } = await api("/projects", {
     token,
-    body: { name: "Load test" },
+    body: { name: `Load test ${new Date().toISOString()}` },
   });
-
-  const key = await api(`/api/v1/projects/${project.id}/api-keys`, {
-    method: "POST",
+  const { plaintext: apiKey } = await api(`/projects/${projectId}/api-keys`, {
     token,
-    body: { name: "load" },
+    body: { name: "benchmark" },
   });
-
-  await api(`/api/v1/projects/${project.id}/webhooks`, {
-    method: "POST",
-    token,
-    body: { url: RECEIVER },
-  });
-
+  await api(`/projects/${projectId}/webhooks`, { token, body: { url: receiver } });
   console.log(
-    `Created throwaway account ${throwaway}.\n` +
-      `  To watch this on the monitor instead, re-run with:\n` +
-      `  npm run load-test -- --email you@example.com --password your-password\n`,
+    `Publishing ${events.toLocaleString()} events into "${name}" (${projectId})`,
   );
-
-  return { token, projectId: project.id, apiKey: key.plaintext };
+  return { projectId, apiKey };
 }
 
-/** Sign in to an existing account and reuse its first project. */
-async function setUpExisting(email, password) {
-  const { token } = await api("/api/v1/auth/login", {
-    method: "POST",
-    body: { email, password },
-  });
-
-  const projects = await api("/api/v1/projects", { token });
-
-  const project =
-    projects[0] ??
-    (await api("/api/v1/projects", {
-      method: "POST",
-      token,
-      body: { name: "Load test" },
-    }));
-
-  /**
-   * Ensure the receiver is registered.
-   *
-   * Note this needs the JWT, not the API key — an API key deliberately cannot
-   * manage webhooks, so a script holding only a key could not do this. That
-   * restriction is the M1 containment design working as intended.
-   */
-  const webhooks = await api(`/api/v1/projects/${project.id}/webhooks`, { token });
-
-  if (!webhooks.some((w) => w.url === RECEIVER && w.isActive)) {
-    await api(`/api/v1/projects/${project.id}/webhooks`, {
-      method: "POST",
-      token,
-      body: { url: RECEIVER },
-    });
-    console.log(`Registered ${RECEIVER} on "${project.name}".`);
-  }
-
-  const key = await api(`/api/v1/projects/${project.id}/api-keys`, {
-    method: "POST",
-    token,
-    body: { name: `load-${new Date().toISOString().slice(0, 16)}` },
-  });
-
-  console.log(`Publishing into "${project.name}" (${email}) — watch the monitor.\n`);
-
-  return { token, projectId: project.id, apiKey: key.plaintext };
-}
-
-async function publish(apiKey) {
-  console.log(`Publishing ${EVENTS.toLocaleString()} events...`);
+async function publish(apiKey, checkSampling) {
   const startedAt = Date.now();
-  let accepted = 0;
-  let rejected = 0;
-
-  for (let sent = 0; sent < EVENTS; sent += BATCH) {
-    const size = Math.min(BATCH, EVENTS - sent);
-
-    const responses = await Promise.all(
-      Array.from({ length: size }, (_, i) =>
-        fetch(`${API}/api/v1/events`, {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-api-key": apiKey },
-          body: JSON.stringify({
-            eventType: "load.test",
-            payload: { index: sent + i, at: Date.now() },
-          }),
+  for (let sent = 0; sent < events; sent += batchSize) {
+    checkSampling();
+    const size = Math.min(batchSize, events - sent);
+    const data = await Promise.allSettled(
+      Array.from({ length: size }, (_, index) =>
+        api("/events", {
+          apiKey,
+          expected: 202,
+          body: { eventType: "load.test", payload: { index: sent + index } },
         }),
       ),
     );
-
-    for (const res of responses) res.status === 202 ? accepted++ : rejected++;
-
-    if ((sent / BATCH) % 20 === 0) {
-      process.stdout.write(`  ${accepted.toLocaleString()} accepted\r`);
+    for (const result of data) {
+      if (result.status === "rejected") throw result.reason;
+      if (result.value.deliveryCount !== 1)
+        throw new Error("Expected one delivery per event");
     }
+    if ((sent + size) % 10_000 === 0)
+      console.log(`Accepted ${(sent + size).toLocaleString()}`);
   }
-
-  const seconds = (Date.now() - startedAt) / 1000;
   console.log(
-    `  ${accepted.toLocaleString()} accepted, ${rejected.toLocaleString()} rejected ` +
-      `in ${seconds.toFixed(1)}s (${Math.round(accepted / seconds).toLocaleString()}/s)\n`,
+    `Accepted ${events.toLocaleString()} events in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`,
   );
-
-  if (rejected > 0) {
-    console.log(
-      `  note: rejections are the ingest rate limit (INGEST_RATE_LIMIT_MAX).\n`,
-    );
-  }
-
-  return accepted;
 }
 
-function sample() {
-  const ready = Number(sh("redis-cli LLEN relay:window"));
-  const inFlight = Number(sh("redis-cli LLEN relay:inflight"));
-
-  const row = sh(
-    `psql relay -tAF, -c "SELECT ` +
-      `count(*) FILTER (WHERE status='PENDING'), ` +
-      `count(*) FILTER (WHERE status='QUEUED'), ` +
-      `count(*) FILTER (WHERE status='PROCESSING'), ` +
-      `count(*) FILTER (WHERE status='WAITING'), ` +
-      `count(*) FILTER (WHERE status='DELIVERED'), ` +
-      `count(*) FILTER (WHERE status='FAILED'), ` +
-      `count(*) FROM deliveries;"`,
-  ).split(",");
-
-  return {
-    ready,
-    inFlight,
-    occupancy: ready + inFlight,
-    pending: Number(row[0]),
-    queued: Number(row[1]),
-    processing: Number(row[2]),
-    waiting: Number(row[3]),
-    delivered: Number(row[4]),
-    failed: Number(row[5]),
-    total: Number(row[6]),
-  };
+async function redisStats(redis) {
+  const [ready, inFlight, dedupe] = await redis.eval(
+    "return {redis.call('LLEN', KEYS[1]), redis.call('LLEN', KEYS[2]), redis.call('SCARD', KEYS[3])}",
+    3,
+    "relay:window",
+    "relay:inflight",
+    "relay:enqueued",
+  );
+  return { occupancy: ready + inFlight, dedupe };
 }
 
-async function monitor() {
-  console.log(
-    "elapsed |  postgres | redis  (ready+flight) | PENDING  WAITING   QUEUED DELIVERED  FAILED",
+async function projectCounts(database, projectId) {
+  const { rows } = await database.query(
+    `SELECT deliveries.status, count(*)::int AS count
+     FROM deliveries JOIN events ON events.id = deliveries."eventId"
+     WHERE events."projectId" = $1
+     GROUP BY deliveries.status`,
+    [projectId],
   );
-  console.log("-".repeat(96));
+  return Object.fromEntries(rows.map(({ status, count }) => [status, count]));
+}
 
+async function failedDuringOutage(database, projectId) {
+  const {
+    rows: [{ count }],
+  } = await database.query(
+    `SELECT count(DISTINCT attempts."deliveryId")::int AS count
+     FROM delivery_attempts AS attempts
+     JOIN deliveries ON deliveries.id = attempts."deliveryId"
+     JOIN events ON events.id = deliveries."eventId"
+     WHERE events."projectId" = $1 AND attempts."responseStatus" = 500`,
+    [projectId],
+  );
+  return count;
+}
+
+async function run() {
+  const databaseUrl = requiredEnv("DATABASE_URL");
+  const redisUrl = requiredEnv("REDIS_URL");
+  const database = new Client({
+    connectionString: databaseUrl,
+    connectionTimeoutMillis: 5000,
+  });
+  const redis = new Redis(redisUrl, {
+    connectTimeout: 5000,
+    maxRetriesPerRequest: 1,
+    retryStrategy: () => null,
+    lazyConnect: true,
+  });
+  const stop = new AbortController();
+  let sampled;
+  let sampleError;
+  let current;
   let peak = 0;
-  let breached = false;
-  const startedAt = Date.now();
+  let count = 0;
 
-  for (let i = 0; i < SAMPLES; i++) {
-    const s = sample();
-    peak = Math.max(peak, s.occupancy);
-    if (s.occupancy > WINDOW) breached = true;
-
-    const elapsed = `${((Date.now() - startedAt) / 1000).toFixed(0)}s`;
-
-    console.log(
-      `${elapsed.padEnd(7)} | ${String(s.total).padStart(9)} | ` +
-        `${String(s.occupancy).padStart(5)} (${String(s.ready).padStart(5)}+${String(s.inFlight).padStart(3)}) | ` +
-        `${String(s.pending).padStart(7)} ${String(s.waiting).padStart(8)} ${String(s.queued).padStart(8)} ` +
-        `${String(s.delivered).padStart(9)} ${String(s.failed).padStart(7)}` +
-        (s.occupancy > WINDOW ? "  <<< OVER CAP" : ""),
-    );
-
-    await sleep(INTERVAL_MS);
+  async function measure() {
+    current = await redisStats(redis);
+    const { occupancy, dedupe } = current;
+    if (occupancy > capacity)
+      throw new Error(`Redis breach: ${occupancy} jobs exceeds the ${capacity}-job cap`);
+    if (occupancy !== dedupe)
+      throw new Error(`Redis has ${occupancy} jobs and ${dedupe} dedupe entries`);
+    peak = Math.max(peak, occupancy);
+    count++;
   }
 
-  console.log("-".repeat(96));
+  function checkSampling() {
+    if (sampleError) throw sampleError;
+  }
 
-  const final = sample();
-  console.log(`\nWindow cap:            ${WINDOW.toLocaleString()}`);
-  console.log(`Peak Redis occupancy:  ${peak.toLocaleString()}`);
-  console.log(`Deliveries in Postgres: ${final.total.toLocaleString()}`);
-  console.log(
-    `\nQUEUED rows: ${final.queued}   Redis dedupe set: ${sh("redis-cli SCARD relay:enqueued")}`,
-  );
+  try {
+    await database.connect();
+    const schema = new URL(databaseUrl).searchParams.get("schema");
+    if (schema) {
+      await database.query("SELECT set_config('search_path', quote_ident($1), false)", [
+        schema,
+      ]);
+    }
+    await redis.connect();
+    sampled = (async () => {
+      while (!stop.signal.aborted) {
+        await measure();
+        await delay(100, undefined, { signal: stop.signal });
+      }
+    })().catch((error) => {
+      if (!stop.signal.aborted) sampleError = error;
+    });
 
-  if (breached) {
-    console.error(`\nFAILED — Redis exceeded the window cap of ${WINDOW}.`);
-    process.exitCode = 1;
-  } else {
-    console.log(
-      `\nPASSED — Postgres held ${final.total.toLocaleString()} deliveries; ` +
-        `Redis never exceeded ${peak.toLocaleString()} of ${WINDOW.toLocaleString()}.`,
+    const { projectId, apiKey } = await setUp();
+    await publish(apiKey, checkSampling);
+
+    let recoverySignalled = false;
+    let previousLine;
+    for (let sample = 0; sample < samples; sample++) {
+      checkSampling();
+      const counts = await projectCounts(database, projectId);
+      const stored = Object.values(counts).reduce((sum, amount) => sum + amount, 0);
+      const delivered = counts.DELIVERED ?? 0;
+      if (stored !== events)
+        throw new Error(`Expected ${events} deliveries in Postgres, found ${stored}`);
+      if (counts.FAILED)
+        throw new Error(`${counts.FAILED} deliveries became terminally failed`);
+
+      const line = `Redis ${current?.occupancy ?? 0}/${capacity} · Postgres ${stored} · pending ${counts.PENDING ?? 0} · waiting ${counts.WAITING ?? 0} · delivered ${delivered}`;
+      if (line !== previousLine) console.log(line);
+      previousLine = line;
+
+      if (!recoverySignalled && !counts.PENDING) {
+        const failed = await failedDuringOutage(database, projectId);
+        if (failed === events) {
+          recoverySignalled = true;
+          console.log(
+            `Every delivery has a recorded HTTP 500. Switch the receiver to healthy by writing ok to ${modeFile}.`,
+          );
+        } else if (delivered) {
+          throw new Error(
+            `Receiver recovered too early: only ${failed}/${events} deliveries recorded HTTP 500`,
+          );
+        }
+      }
+
+      if (recoverySignalled && delivered === events) {
+        await measure();
+        checkSampling();
+        if (current.occupancy === 0) {
+          console.log(
+            `PASS: ${delivered}/${events} delivered, zero terminal failures, Redis peak ${peak}/${capacity} across ${count} samples, Redis empty.`,
+          );
+          return;
+        }
+      }
+
+      if (sample + 1 < samples) await delay(interval);
+    }
+
+    throw new Error(
+      `Timed out waiting for ${recoverySignalled ? "all deliveries and an empty Redis window" : "a recorded HTTP 500 for every delivery"}`,
     );
+  } finally {
+    stop.abort();
+    await sampled;
+    redis.disconnect();
+    await database.end();
   }
 }
 
-const { apiKey } = await setUp();
-await publish(apiKey);
-console.log("Now start the scheduler and workers if they are not already running.\n");
-await monitor();
+await run().catch((error) => {
+  console.error(`Load test failed: ${error.message}`);
+  process.exitCode = 1;
+});

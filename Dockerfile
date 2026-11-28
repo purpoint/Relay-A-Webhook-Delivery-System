@@ -26,7 +26,7 @@ COPY src ./src
 COPY web ./web
 
 # Built as two explicit steps rather than via `npm run build`, whose build:web
-# script runs `npm install` — redundant here, since the layer above already
+# script runs `npm ci` — redundant here, since the layer above already
 # installed from the lockfile with `npm ci`.
 RUN cd web && npm run build
 RUN npm run build:server

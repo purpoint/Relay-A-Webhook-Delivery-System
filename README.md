@@ -2,168 +2,102 @@
 
 [![CI](https://github.com/purpoint/Relay-A-Webhook-Delivery-System/actions/workflows/ci.yml/badge.svg)](https://github.com/purpoint/Relay-A-Webhook-Delivery-System/actions/workflows/ci.yml)
 
-A webhook delivery platform built around one constraint: **Postgres stores every event forever, Redis holds only the next 5,000 executable jobs.**
+Relay is a webhook delivery service built with TypeScript, Fastify, Postgres, and Redis. **Postgres stores the backlog and retry schedule. Redis coordinates up to 5,000 ready and in-flight deliveries at a time.**
 
-## The problem
+[Play the recorded benchmark](https://purpoint.github.io/Relay-A-Webhook-Delivery-System/) · No account required. Run Relay locally to use the live monitor and API.
 
-A customer's endpoint goes down for a week. At 10,000 events/hour that's 1.68 million pending deliveries. Platforms that keep pending retries in their queue hold all 1.68 million in Redis, and memory becomes the bottleneck long before the endpoint recovers.
+In a local outage benchmark, the receiver returned HTTP 500 at least once for every one of **50,000 deliveries**. When it switched back to HTTP 200, **all 50,000 delivered**, with zero terminal failures and no restart. Redis peaked at **5,000 jobs** and drained to zero.
 
-## The approach
+![Relay’s recorded benchmark dashboard showing 45,000 pending deliveries and Redis at its 5,000-job cap](docs/dashboard.png)
 
-Storage and execution are separate responsibilities.
+## How it works
 
-```
-POST /api/v1/events ──> Postgres: 1 Event + N Delivery rows (one txn)
-                              │
-                        Scheduler
-                              │  reads PENDING + due WAITING
-                              │  refills up to the cap, never past it
-                              ▼
-                    Redis: bounded execution window (≤ 5,000)
-                              │
-                        Worker Pool
-                              │
-                        HTTP POST + HMAC ──> customer endpoint
-                              │
-                    2xx → DELIVERED   │   else → WAITING + nextRetryAt
-                              └──────────┴──> Redis entry deleted immediately
+```mermaid
+flowchart LR
+    A["Client publishes event"] --> B["API stores event and deliveries in Postgres"]
+    B --> C["Scheduler selects eligible deliveries"]
+    C --> D["Redis holds up to 5,000 ready and in-flight IDs"]
+    D --> E["Worker sends a signed webhook"]
+    E -->|"2xx"| F["Postgres records delivery"]
+    E -->|"Retryable failure"| G["Postgres stores the next retry time"]
+    G -->|"Retry is due"| C
+    E -->|"Permanent or exhausted"| H["Postgres records terminal failure"]
 ```
 
-A failed delivery is **removed** from Redis and marked `WAITING` in Postgres with a `nextRetryAt`. The scheduler brings it back only when the retry falls due. Redis never accumulates a retry backlog, so its memory stays flat whether there are 5,000 pending deliveries or 5 million.
+- **Ingestion.** A project API key authenticates `POST /api/v1/events`. One Postgres transaction saves an immutable event and one delivery per active webhook. A project-scoped idempotency key prevents duplicate events when publishers retry.
+- **Scheduling.** Postgres `FOR UPDATE SKIP LOCKED` lets scheduler replicas claim different rows. Redis Lua atomically checks occupancy, deduplicates IDs, and admits jobs. Each attempt frees its Redis slot. Delayed retries wait in Postgres.
+- **Delivery.** Workers sign outgoing requests with HMAC and record attempt history. Retryable failures use exponential backoff with jitter. Expiring leases recover abandoned work, and a reconciliation sweep recovers rows marked `QUEUED` that are missing from Redis.
+- **Delivery semantics.** A receiver can accept a request just before the worker loses its connection or crashes. Relay can then retry the same delivery, and the receiver can use the stable delivery ID to deduplicate it. Terminal deliveries can also be replayed through the normal execution window.
 
-That single property — **50,000 durable in Postgres, never more than 5,000 resident in Redis** — is what the project exists to demonstrate.
+## Run locally
 
-## The proof
-
-`npm run load-test` publishes 50,000 events at an endpoint returning `500`, then samples both datastores. A real run:
-
-```
-elapsed |  postgres | redis (ready+flight) | PENDING  WAITING  DELIVERED
-0s      |     50000 |  2949 ( 2924+ 25)    |    1076    46070          0
-24s     |     50000 |     0 (    0+  0)    |       0    50000          0   ← 50k pending, Redis empty
-40s     |     50000 |   737 (  718+ 19)    |       0    49316          0
-
-Peak Redis occupancy: 3,035 of 5,000
-```
-
-Then flip the endpoint healthy — nothing restarted:
-
-```
-final: delivered=50000 failed=0
-redis: window=0 inflight=0 dedupe=0
-```
-
-The receiver logged **192,808 rejected attempts** during the outage. Every one was tracked, backed off and rescheduled through Postgres while Redis never exceeded 3,035.
-
-## Status
-
-Under construction, milestone by milestone. See [docs/milestone.md](docs/milestone.md).
-
-- [x] **M0** — Scaffold: config, logging, health probes, Prisma schema
-- [x] **M1** — Auth & tenancy: users, projects, API keys
-- [x] **M2** — Webhooks & event ingest: fan-out, idempotency, SSRF guard
-- [x] **M3** — Execution window & scheduler: bounded Redis, Lua atomicity, SKIP LOCKED
-- [x] **M4** — Worker pool: HMAC signing, jittered backoff, lease recovery
-- [x] **M5** — Observability & hardening: delivery history, replay, Swagger, load test
-- [x] **M6** — Live monitor, refresh tokens, CI
-- [ ] **M7** — Deploy, with a public URL
-
-## Running locally
-
-Requires Node 20+, Postgres and Redis.
+Use **Node 22.19+ on the 22.x line, or Node 24+**, with Postgres and Redis 7+. Start both datastores and create a Postgres database named `relay`, or use Docker Compose below.
 
 ```bash
-npm install
-cp .env.example .env      # then fill in DATABASE_URL and JWT_SECRET
-createdb relay
-npm run db:migrate
+npm ci
+cp .env.example .env
+# Set DATABASE_URL, REDIS_URL and JWT_SECRET in .env.
+npm run db:generate
+npm run db:deploy
 npm run build:web
 npm run dev
 ```
 
-That's everything — API, scheduler and workers in one process. Open **http://localhost:3000**, and the API docs at **/docs**.
+Open [the dashboard](http://localhost:3000) for the recorded benchmark, [the live monitor](http://localhost:3000/#live) for project metrics, or [Swagger UI](http://localhost:3000/docs/) to try the API. `GET /readyz` checks both datastores and returns 503 if either is unavailable.
 
-```bash
-curl -s localhost:3000/readyz
-```
+`npm run dev` runs the API, scheduler, and workers together. Use `npm run dev:api`, `npm run dev:scheduler`, and `npm run dev:worker` to run those roles separately.
 
-`/readyz` genuinely reaches both datastores and returns 503 if either is down, so a red response means a real dependency is unavailable.
-
-### One process or three
-
-`RELAY_ROLE` selects which tier a process runs:
-
-| | |
-|---|---|
-| `npm run dev` | all three — development, and small deployments |
-| `npm run dev:api` | HTTP server only |
-| `npm run dev:scheduler` | execution-window manager only |
-| `npm run dev:worker` | delivery pool only |
-
-The tiers are genuinely independent either way: they share no state and communicate only through Postgres and Redis, exactly as they would across machines. `all` simply co-locates them, which is the right call until one machine stops coping.
-
-### Watching it work
-
-Four terminals, or two if you use the combined role:
-
-```bash
-npm run receiver     # a fake customer endpoint on :4000, returning 500
-npm run dev          # api + scheduler + workers
-```
-
-Then publish a backlog into the account you're signed in as:
-
-```bash
-npm run load-test -- --email you@example.com --password your-password --events 20000
-```
-
-Watch the monitor. To see the cap hold, run `npm run dev:api` and `npm run dev:scheduler` **without** a worker — nothing drains, so Redis fills to 5,000 and stops while Postgres keeps climbing.
-
-Then repair the endpoint, with nothing restarted:
-
-```bash
-echo ok > /tmp/relay-receiver-mode
-```
-
-### With Docker
+### Docker Compose
 
 ```bash
 JWT_SECRET=$(openssl rand -base64 36) docker compose up --build
 ```
 
-Brings up Postgres, Redis, migrations, and the three tiers as separate services from the same image. Add workers with `--scale worker=5`.
+Compose starts Postgres and Redis, applies migrations, and runs the three roles as separate services. Add `--scale worker=5` to run five worker processes.
 
-## Design notes
+## Reproduce the outage benchmark
 
-**Event vs Delivery.** An `Event` is the immutable fact that something happened. A `Delivery` is one attempt-stream against one webhook. An event fanned out to three endpoints has three independent outcomes, so delivery status lives on `Delivery` — a single column on `Event` could not represent "delivered to two, still retrying the third". The execution window schedules delivery IDs.
+Use a local development stack with an otherwise idle Redis window. The load test reads `DATABASE_URL`, `REDIS_URL`, and `EXECUTION_WINDOW_SIZE` from the same environment as Relay. It creates a fresh project and one webhook for each run. For a quicker run, use `--events 100` in step 3.
 
-**No queue library.** The window is built directly on Redis list commands. Retries live in Postgres by design, which is exactly the feature a queue library would provide, so adopting one would mean switching off its main purpose. Hand-writing it also makes the cap directly observable: occupancy is one `LLEN`.
+1. Start the test receiver in failure mode.
 
-**Crash recovery in Postgres.** A worker that dies mid-delivery leaves a row in `PROCESSING`. The scheduler's reaper returns any row whose lease has expired to `WAITING`. Postgres is the source of truth, so Postgres decides what is stale.
+   ```bash
+   printf 'fail\n' > /tmp/relay-receiver-mode
+   npm run receiver
+   ```
 
-## Documentation
+2. In another terminal, start Relay with loopback webhooks enabled and an ingest rate limit high enough for the benchmark. These settings are for the local test.
 
-**Learning the codebase?** Start with the walkthroughs — they assume no prior knowledge and explain the reasoning, not just the code.
+   ```bash
+   ALLOW_PRIVATE_WEBHOOK_URLS=true REQUIRE_HTTPS_WEBHOOKS=false \
+     INGEST_RATE_LIMIT_MAX=60000 LOG_LEVEL=warn npm run dev
+   ```
 
-| | |
-|---|---|
-| [Walkthrough](docs/walkthrough.md) | The project from first principles, plus M0 |
-| [Walkthrough — M1](docs/walkthrough-m1.md) | Authentication, hashing, JWTs, tenancy |
-| [Walkthrough — M2](docs/walkthrough-m2.md) | SSRF, fan-out transactions, idempotency |
-| [Walkthrough — M3](docs/walkthrough-m3.md) | The bounded window, Lua atomicity, SKIP LOCKED |
-| [Walkthrough — M4](docs/walkthrough-m4.md) | HMAC signing, thundering herds, claiming without locks |
-| [Walkthrough — M5](docs/walkthrough-m5.md) | Delivery history, keyset pagination, and the proof |
-| [Walkthrough — M6](docs/walkthrough-m6.md) | Refresh tokens, rotation, the monitor page, CI |
+   To see the window hit the cap, run the API and scheduler separately. When the load test shows `Redis 5000/5000`, start the worker. Use the same environment settings for all three processes.
 
-Reference:
+3. In a third terminal, publish the backlog.
 
-| | |
-|---|---|
-| [Overview](docs/Overview.md) | Vision and the problem being solved |
-| [Architecture](docs/Architecture.md) | Components and data flow |
-| [Tech stack & design](docs/Documentation_techstack_desgin.md) | Stack, principles, event lifecycle |
-| [Milestones](docs/milestone.md) | Build plan, M0 through M7 |
+   ```bash
+   npm run load-test -- --events 50000
+   ```
 
-## Licence
+4. When the script reports a recorded HTTP 500 for every delivery, restore the receiver from another shell.
+
+   ```bash
+   printf 'ok\n' > /tmp/relay-receiver-mode
+   ```
+
+The script exits successfully when every delivery in the run is recorded as delivered and the Redis window is empty. It measures ready and in-flight jobs together, checks the dedupe set, and reports the highest observed occupancy. A cap breach, an early recovery that skipped a failure, a terminal failure, or an incomplete run exits with an error.
+
+## Tests and documentation
+
+GitHub Actions runs typecheck, lint, integration tests against real Postgres and Redis, the frontend and backend builds, and the Docker image build. GitHub Pages hosts the recorded benchmark. Production hosting for the live backend remains a separate milestone. [Milestone roadmap](docs/milestone.md)
+
+| Read                                                        | Covers                                                                        |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [Walkthrough](docs/walkthrough.md)                          | Relay from first principles                                                   |
+| [M1](docs/walkthrough-m1.md) · [M2](docs/walkthrough-m2.md) | Tenancy, API keys, fan-out, and idempotency                                   |
+| [M3](docs/walkthrough-m3.md) · [M4](docs/walkthrough-m4.md) | Redis atomicity, scheduling, and the race that stranded deliveries under load |
+| [M5](docs/walkthrough-m5.md) · [M6](docs/walkthrough-m6.md) | Delivery history, benchmark design, live monitoring, and CI                   |
 
 MIT

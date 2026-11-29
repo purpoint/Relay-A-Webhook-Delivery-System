@@ -54,7 +54,7 @@ export async function registerSwagger(app: AppInstance): Promise<void> {
           "separate process and may take minutes or days if the endpoint is unhealthy.",
         ].join("\n"),
       },
-      servers: [{ url: `http://localhost:${String(env.PORT)}`, description: "Local" }],
+      servers: [{ url: "/", description: "Current host" }],
       components: {
         securitySchemes: {
           bearerAuth: {

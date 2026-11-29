@@ -4,7 +4,7 @@
 
 Relay is a webhook delivery service built with TypeScript, Fastify, Postgres, and Redis. **Postgres stores the backlog and retry schedule. Redis coordinates up to 5,000 ready and in-flight deliveries at a time.**
 
-[Play the recorded benchmark](https://purpoint.github.io/Relay-A-Webhook-Delivery-System/) · No account required. Run Relay locally to use the live monitor and API.
+[Play the recorded benchmark](https://relay-a-webhook-delivery-system.vercel.app/) · No account required. The [live monitor](https://relay-live-fp6u.onrender.com/#live) is invite-only and runs on Render.
 
 In a local outage benchmark, the receiver returned HTTP 500 at least once for every one of **50,000 deliveries**. When it switched back to HTTP 200, **all 50,000 delivered**, with zero terminal failures and no restart. Redis peaked at **5,000 jobs** and drained to zero.
 
@@ -97,7 +97,7 @@ The script exits successfully when every delivery in the run is recorded as deli
 
 ## Tests and documentation
 
-GitHub Actions runs typecheck, lint, integration tests against real Postgres and Redis, the frontend and backend builds, and the Docker image build. GitHub Pages hosts the recorded benchmark. Production hosting for the live backend remains a separate milestone. [Milestone roadmap](docs/milestone.md)
+GitHub Actions runs typecheck, lint, integration tests against real Postgres and Redis, the frontend and backend builds, and the Docker image build. Vercel hosts the recorded benchmark, and Render hosts the temporary live backend. [Milestone roadmap](docs/milestone.md)
 
 | Read                                                        | Covers                                                                        |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |

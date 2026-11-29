@@ -121,6 +121,7 @@ jobs:
         run: |
           test -f dist/main.js || { echo "dist/main.js missing"; exit 1; }
           test -f public/index.html || { echo "public/index.html missing"; exit 1; }
+          node --input-type=module -e 'await import("./dist/generated/prisma/client.js")'
           echo "build output present"
 
   docker:

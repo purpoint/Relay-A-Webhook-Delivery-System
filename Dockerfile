@@ -55,6 +55,7 @@ COPY --from=builder /app/public ./public
 
 COPY --from=builder /app/prisma ./prisma
 COPY prisma.config.ts ./
+COPY --chmod=755 deploy/render-start.sh ./render-start.sh
 
 # Run unprivileged. The node image ships a `node` user for exactly this.
 USER node

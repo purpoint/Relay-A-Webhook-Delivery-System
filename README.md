@@ -6,6 +6,8 @@ Relay is a webhook delivery service built with TypeScript, Fastify, Postgres, an
 
 [Play the recorded benchmark](https://relay-a-webhook-delivery-system.vercel.app/) · No account required. The [live monitor](https://relay-live-fp6u.onrender.com/#live) is invite-only and runs on Render.
 
+The hosted smoke test sent one signed webhook to an HTTPS receiver. It returned HTTP 200 on the first attempt, and the live monitor showed **1 of 1 delivered**.
+
 In a local outage benchmark, the receiver returned HTTP 500 at least once for every one of **50,000 deliveries**. When it switched back to HTTP 200, **all 50,000 delivered**, with zero terminal failures and no restart. Redis peaked at **5,000 jobs** and drained to zero.
 
 ![Relay’s recorded benchmark dashboard showing 45,000 pending deliveries and Redis at its 5,000-job cap](docs/dashboard.png)

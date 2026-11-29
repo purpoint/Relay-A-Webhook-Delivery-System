@@ -197,6 +197,8 @@ Live updates via polling on a short interval. Server-sent events would be tidier
 
 ## M7 — Deploy
 
+**Complete for the hosted demo.** Vercel serves the [recorded benchmark](https://relay-a-webhook-delivery-system.vercel.app/). Render runs the API, scheduler, and workers with a private Postgres database and a loopback-only Valkey queue. The [live monitor](https://relay-live-fp6u.onrender.com/#live) is invite-only. A hosted smoke test confirmed that a signed webhook reached its HTTPS receiver and appeared in the monitor as delivered.
+
 Goal: a URL, not a repository.
 
 A running system is worth considerably more than source code — anyone can clone a repo; far fewer can point at something operating. This is also what gives M6's monitor somewhere to live.

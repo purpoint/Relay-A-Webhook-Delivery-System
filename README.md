@@ -103,9 +103,10 @@ GitHub Actions runs typecheck, lint, integration tests against real Postgres and
 
 | Read                                                        | Covers                                                                        |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [Architecture](docs/Architecture.md)                        | Runtime components, delivery lifecycle, and recovery                          |
 | [Walkthrough](docs/walkthrough.md)                          | Relay from first principles                                                   |
 | [M1](docs/walkthrough-m1.md) · [M2](docs/walkthrough-m2.md) | Tenancy, API keys, fan-out, and idempotency                                   |
 | [M3](docs/walkthrough-m3.md) · [M4](docs/walkthrough-m4.md) | Redis atomicity, scheduling, and the race that stranded deliveries under load |
 | [M5](docs/walkthrough-m5.md) · [M6](docs/walkthrough-m6.md) | Delivery history, benchmark design, live monitoring, and CI                   |
 
-MIT
+[MIT License](LICENSE)

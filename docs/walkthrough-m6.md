@@ -135,37 +135,13 @@ Logout revokes **only the presented token**. Signing out on a laptop doesn't sig
 
 ---
 
-# Part 5 — A bug you found by clicking
+# Part 5 — Testing Swagger through the browser
 
-Worth recording, because of *how* it was found.
+The initial Swagger checks verified that `/docs` returned HTTP 200 and that the OpenAPI document listed 20 paths. The **Try it out** form for `POST /api/v1/auth/register` still had no request body, and endpoints appeared under the default tag.
 
-I built Swagger UI in M5, tested that `/docs` returned `200`, confirmed the OpenAPI document listed 20 paths, and called it done.
+Fastify generates OpenAPI from route schemas. Validation originally ran inside the handlers, so the generator could see the routes but had no schema for their parameters, request bodies, or tags.
 
-Then you opened it and hit **Try it out** on `POST /auth/register`:
-
-```
-Parameters:  No parameters
-```
-
-No request body. Nothing to edit. Every endpoint dumped under `default`, and the tag groups I'd declared — `auth`, `projects`, `webhooks` — all empty.
-
-**The page was useless.** I'd told you to edit a request body that didn't exist.
-
-## Why
-
-Fastify builds its OpenAPI document from **route schemas**. Our routes had none — validation ran with Zod *inside* each handler, which the generator cannot see. It reported no parameters because, as far as it knew, there were none.
-
-## The fix, and the one I avoided
-
-The quick fix is to hand-write JSON Schema on each route. That works, and it creates **two definitions of every request shape**, which start disagreeing the first time someone changes one and forgets the other.
-
-Instead, `fastify-type-provider-zod` converts the Zod schemas we already have into the JSON Schema OpenAPI wants. Same object validates the request and documents it. They cannot drift, because they are the same object.
-
-It also moved validation to the framework boundary, so malformed input is rejected before a handler runs.
-
-## The lesson
-
-Same shape as the SSRF bug in M2: **I tested the property I could measure, not the one that mattered.** `200 OK` and "20 paths documented" were both true, and both irrelevant to whether the page worked. You found it in ten seconds by using it.
+The routes now use `fastify-type-provider-zod` to validate requests and generate OpenAPI from the same Zod schemas. The browser check verifies that a registration request can actually be entered and sent.
 
 ---
 

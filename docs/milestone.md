@@ -8,16 +8,14 @@ The build sequence. Each milestone ends in a state that runs, is committed, and 
 
 ## Structural note — `Event` vs `Delivery`
 
-The other docs describe delivery status as living on the event. That holds only while a project has one webhook. With two, a single event can succeed against one endpoint and fail against the other, and one `status` column cannot represent both outcomes.
-
-So the model splits in two:
+A single event can succeed against one endpoint while another endpoint is still retrying. The schema tracks the event and its delivery outcomes separately.
 
 | | Responsibility |
 |---|---|
 | **`Event`** | The immutable fact that something happened. Written once at ingest, never mutated. |
 | **`Delivery`** | One attempt-stream, per (event × webhook). Owns `status`, `attempt`, `nextRetryAt`, `lockedAt`. |
 
-The Execution Window therefore holds **delivery IDs**, not event IDs. Everything else in `Architecture.md` and `prompt.md` carries over unchanged — this is the same design, made correct under fan-out.
+The execution window holds **delivery IDs**. See [Architecture](Architecture.md) for the implementation.
 
 ---
 
@@ -133,7 +131,7 @@ Goal: make the system inspectable, and prove the thesis.
 - `GET /events`, `GET /events/:id`, `GET /events/:id/deliveries`
 - `POST /deliveries/:id/replay`
 - Swagger via `@fastify/swagger`
-- Structured logs at every point `prompt.md` lists: login, webhook creation, event creation, scheduler execution, worker execution, delivery success, delivery failure, retry scheduling
+- Structured logs for authentication, webhook registration, event ingestion, scheduling, delivery outcomes, and retries
 - Integration tests against real Postgres and Redis
 
 **The load test — the demonstration the whole project exists for:**
@@ -199,16 +197,7 @@ Live updates via polling on a short interval. Server-sent events would be tidier
 
 **Complete for the hosted demo.** Vercel serves the [recorded benchmark](https://relay-a-webhook-delivery-system.vercel.app/). Render runs the API, scheduler, and workers with a private Postgres database and a loopback-only Valkey queue. The [live monitor](https://relay-live-fp6u.onrender.com/#live) is invite-only. A hosted smoke test confirmed that a signed webhook reached its HTTPS receiver and appeared in the monitor as delivered.
 
-Goal: a URL, not a repository.
-
-A running system is worth considerably more than source code — anyone can clone a repo; far fewer can point at something operating. This is also what gives M6's monitor somewhere to live.
-
-- Host the API, scheduler, worker, Postgres and Redis (Railway or Fly.io; both handle the multi-process shape cheaply)
-- Run migrations on deploy
-- Real secrets from the platform's secret store, never from a committed file
-- Public URL in the README, alongside the monitor
-
-**Done when:** someone with the link can watch the execution window hold its ceiling, without installing anything.
+The Render service runs migrations at startup and reads its credentials from service environment variables. The [README](../README.md) links to both hosted surfaces and documents the free-tier limits.
 
 ---
 

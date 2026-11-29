@@ -5,6 +5,7 @@ dist/
 /public/
 web/node_modules/
 coverage/
+*.tsbuildinfo
 
 # Environment variables — never commit real credentials
 .env

@@ -10,16 +10,12 @@ dist
 public
 
 coverage
-.git
-.gitignore
-.env
-.env.*
-!.env.example
+# Keep local configuration and tool folders out of the build context.
+.*
+**/*.tsbuildinfo
 src/generated
 docs
 *.md
-.claude
-.github
 tests
 scripts
 Screenshot*.png

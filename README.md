@@ -57,7 +57,7 @@ Compose starts Postgres and Redis, applies migrations, and runs the three roles 
 
 ### Free hosting on Vercel and Render
 
-- On Render, import this repository as a Blueprint using `render.yaml`. It creates one free web service running all Relay roles, a free Postgres database, and a private Redis-compatible Key Value service. Use the generated `REGISTRATION_INVITE_CODE` from the web service's environment when creating a live monitor account.
+- On Render, import this repository as a Blueprint using `render.yaml`. It creates a free web service and a free Postgres database. The web container runs all Relay roles alongside a loopback-only Valkey queue. Postgres retains the backlog and the scheduler rebuilds the queue after a restart. Use the generated `REGISTRATION_INVITE_CODE` from the web service's environment when creating a live monitor account.
 - On Vercel, import this repository with `web` as the root directory. Set `VITE_BENCHMARK_ONLY=true` and `VITE_LIVE_MONITOR_URL=https://YOUR-RENDER-SERVICE.onrender.com/#live`. The recorded replay runs on Vercel, and its Live monitor link opens Render directly so sign-in stays on one origin.
 - Render's free web service sleeps after 15 minutes of inactivity. Its free Postgres expires after 30 days. The recorded replay remains available while the live service is asleep or after the database expires.
 

@@ -5,7 +5,11 @@ services:
     plan: free
     region: singapore
     healthCheckPath: /readyz
-    dockerCommand: sh -c 'npm run db:deploy && exec node dist/main.js'
+    dockerCommand: >-
+      sh -c 'npm run db:deploy &&
+      valkey-server --bind 127.0.0.1 --protected-mode yes --save "" --appendonly no
+      --dir /tmp --pidfile /tmp/relay-valkey.pid --maxmemory 32mb --maxmemory-policy noeviction
+      --daemonize yes && exec node dist/main.js'
     envVars:
       - key: NODE_ENV
         value: production
@@ -20,21 +24,11 @@ services:
           name: relay-postgres
           property: connectionString
       - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: relay-redis
-          property: connectionString
+        value: redis://127.0.0.1:6379
       - key: JWT_SECRET
         generateValue: true
       - key: REGISTRATION_INVITE_CODE
         generateValue: true
-  - type: keyvalue
-    name: relay-redis
-    plan: free
-    region: singapore
-    ipAllowList: []
-    maxmemoryPolicy: noeviction
-
 databases:
   - name: relay-postgres
     plan: free

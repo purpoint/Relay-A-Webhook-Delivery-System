@@ -39,6 +39,9 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
+# Render's free demo uses a loopback-only queue in the same container.
+RUN apk add --no-cache valkey
+
 # Production dependencies only — the compiler, linter and test runner have no
 # business in a running container.
 COPY package*.json ./

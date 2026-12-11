@@ -8,6 +8,8 @@ Relay is a webhook delivery service built with TypeScript, Fastify, Postgres, an
 
 In the production smoke test on 12 December 2026, a delivery stalled while the Render scheduler lacked a Lua engine. After the fix deployed, the delivery returned **HTTP 200 on its third attempt**, following two connection timeouts that produced no HTTP response. Relay accepted a replay of the same delivery with **HTTP 202**, and the first replay attempt returned **HTTP 200**. PostgreSQL and Valkey both passed the deployed readiness check. [Render fix](https://github.com/purpoint/Relay-A-Webhook-Delivery-System/commit/566e77bd4466fffa1c4b0d81d512b63f041a42f7) · [CI run](https://github.com/purpoint/Relay-A-Webhook-Delivery-System/actions/runs/48854452436)
 
+A final smoke test on the live Render deployment confirmed the signed-in session survived a reload. Publishing a new synthetic event returned **HTTP 202**. The original webhook returned **HTTP 200** on its second attempt. Replay returned **HTTP 202** and the replayed webhook returned **HTTP 200** on its second attempt. In both runs, the first connection timed out before receiving an HTTP response. A publish using the revoked test key returned **HTTP 401**. [Verified Render deployment](https://dashboard.render.com/web/srv-dc5trgk9v7es73c0bb2g/deploys/dep-dce4mih5efls73akm2i0)
+
 In a local outage benchmark, the receiver returned HTTP 500 at least once for every one of **50,000 deliveries**. When it switched back to HTTP 200, **all 50,000 delivered**, with zero terminal failures and no restart. Redis peaked at **5,000 jobs** and drained to zero.
 
 ![Relay’s recorded benchmark dashboard showing 45,000 pending deliveries and Redis at its 5,000-job cap](docs/dashboard.png)

@@ -53,6 +53,7 @@ async function rawRequest<T>(
   options: RequestOptions = {},
 ): Promise<Response> {
   return fetch(path, {
+    cache: "no-store",
     method: options.method ?? "GET",
     headers: {
       ...(options.body ? { "content-type": "application/json" } : {}),
@@ -107,7 +108,13 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
  * caller treats that as "not signed in", which is an ordinary state on first
  * load, not an error.
  */
-export async function tryRefresh(): Promise<boolean> {
+let refreshRequest: Promise<boolean> | null = null;
+export function tryRefresh(): Promise<boolean> {
+  return (refreshRequest ??= refresh().finally(() => {
+    refreshRequest = null;
+  }));
+}
+async function refresh(): Promise<boolean> {
   const response = await fetch("/api/v1/auth/refresh", {
     method: "POST",
     credentials: "same-origin",
@@ -175,7 +182,12 @@ export async function register(
 }
 
 export async function logout(): Promise<void> {
-  await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" });
+  if (refreshRequest) await refreshRequest;
+  const response = await fetch("/api/v1/auth/logout", {
+    method: "POST",
+    credentials: "same-origin",
+  });
+  if (!response.ok) throw new Error("Sign out failed");
   setAccessToken(null);
 }
 

@@ -53,6 +53,7 @@ async function rawRequest<T>(
   options: RequestOptions = {},
 ): Promise<Response> {
   return fetch(path, {
+    cache: "no-store",
     method: options.method ?? "GET",
     headers: {
       ...(options.body ? { "content-type": "application/json" } : {}),
@@ -77,10 +78,11 @@ async function rawRequest<T>(
  * fails, the refresh token is genuinely gone and the user must sign in again.
  */
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const tokenAtStart = accessToken;
   let response = await rawRequest<T>(path, options);
 
-  if (response.status === 401 && !options.retrying && path !== "/api/v1/auth/refresh") {
-    const refreshed = await tryRefresh();
+  if (response.status === 401 && !options.retrying && tokenAtStart && accessToken) {
+    const refreshed = tokenAtStart !== accessToken || (await tryRefresh());
 
     if (refreshed) {
       response = await rawRequest<T>(path, { ...options, retrying: true });
@@ -107,17 +109,25 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
  * caller treats that as "not signed in", which is an ordinary state on first
  * load, not an error.
  */
-export async function tryRefresh(): Promise<boolean> {
+let refreshRequest: Promise<boolean> | null = null;
+export function tryRefresh(): Promise<boolean> {
+  return (refreshRequest ??= refresh().finally(() => {
+    refreshRequest = null;
+  }));
+}
+async function refresh(): Promise<boolean> {
   const response = await fetch("/api/v1/auth/refresh", {
     method: "POST",
     credentials: "same-origin",
   });
 
-  if (!response.ok) {
+  if (response.status === 401) {
+    if (accessToken) window.dispatchEvent(new Event("relay-session-expired"));
     accessToken = null;
     return false;
   }
 
+  if (!response.ok) throw new Error("Could not refresh the session.");
   const envelope = (await response.json()) as Envelope<{ token: string }>;
   accessToken = envelope.data?.token ?? null;
 
@@ -175,7 +185,12 @@ export async function register(
 }
 
 export async function logout(): Promise<void> {
-  await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" });
+  if (refreshRequest) await refreshRequest;
+  const response = await fetch("/api/v1/auth/logout", {
+    method: "POST",
+    credentials: "same-origin",
+  });
+  if (!response.ok) throw new Error("Sign out failed");
   setAccessToken(null);
 }
 

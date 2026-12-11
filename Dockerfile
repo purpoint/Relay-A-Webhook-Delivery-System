@@ -39,8 +39,12 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
-# Render's free demo uses a loopback-only queue in the same container.
-RUN apk add --no-cache valkey
+# Newer Alpine versions package the Valkey Lua engine separately.
+RUN set -eu; \
+    set -- valkey valkey-cli; \
+    lua_package="$(apk search --no-cache --exact valkey-lua)"; \
+    if [ -n "$lua_package" ]; then set -- "$@" valkey-lua; fi; \
+    apk add --no-cache "$@"
 
 # Production dependencies only — the compiler, linter and test runner have no
 # business in a running container.

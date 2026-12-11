@@ -6,7 +6,7 @@ Relay is a webhook delivery service built with TypeScript, Fastify, Postgres, an
 
 [Play the recorded benchmark](https://relay-a-webhook-delivery-system.vercel.app/) · No account required. The [live monitor](https://relay-live-fp6u.onrender.com/#live) is invite-only and runs on Render.
 
-The hosted smoke test sent one signed webhook to an HTTPS receiver. It returned HTTP 200 on the first attempt, and the live monitor showed **1 of 1 delivered**.
+In the production smoke test on 12 December 2026, a delivery stalled while the Render scheduler lacked a Lua engine. After the fix deployed, the delivery returned **HTTP 200 on its third attempt**, following two connection timeouts that produced no HTTP response. Relay accepted a replay of the same delivery with **HTTP 202**, and the first replay attempt returned **HTTP 200**. PostgreSQL and Valkey both passed the deployed readiness check. [Render fix](https://github.com/purpoint/Relay-A-Webhook-Delivery-System/commit/566e77bd4466fffa1c4b0d81d512b63f041a42f7) · [CI run](https://github.com/purpoint/Relay-A-Webhook-Delivery-System/actions/runs/48854452436)
 
 In a local outage benchmark, the receiver returned HTTP 500 at least once for every one of **50,000 deliveries**. When it switched back to HTTP 200, **all 50,000 delivered**, with zero terminal failures and no restart. Redis peaked at **5,000 jobs** and drained to zero.
 
@@ -84,6 +84,7 @@ Compose starts Postgres and Redis, applies migrations, and runs the three roles 
 ### Free hosting on Vercel and Render
 
 - On Render, import this repository as a Blueprint using `render.yaml`. It creates a free web service and a free Postgres database. The web container runs all Relay roles alongside a loopback-only Valkey queue. Postgres retains the backlog and the scheduler rebuilds the queue after a restart. Use the generated `REGISTRATION_INVITE_CODE` from the web service's environment when creating a live monitor account.
+- On Alpine releases that package Valkey's Lua engine separately, the Docker image installs it and the Render startup script loads it explicitly. The script runs a Lua probe before starting Relay because scheduling depends on atomic Lua queue operations.
 - On Vercel, import this repository with `web` as the root directory. Set `VITE_BENCHMARK_ONLY=true` and `VITE_LIVE_MONITOR_URL=https://YOUR-RENDER-SERVICE.onrender.com/#live`. The recorded replay runs on Vercel, and its Live monitor link opens Render directly so sign-in stays on one origin.
 - Render's free web service sleeps after 15 minutes of inactivity. Its free Postgres expires after 30 days. The recorded replay remains available while the live service is asleep or after the database expires.
 

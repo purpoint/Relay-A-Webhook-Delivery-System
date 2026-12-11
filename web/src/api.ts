@@ -78,10 +78,11 @@ async function rawRequest<T>(
  * fails, the refresh token is genuinely gone and the user must sign in again.
  */
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const tokenAtStart = accessToken;
   let response = await rawRequest<T>(path, options);
 
-  if (response.status === 401 && !options.retrying && path !== "/api/v1/auth/refresh") {
-    const refreshed = await tryRefresh();
+  if (response.status === 401 && !options.retrying && tokenAtStart && accessToken) {
+    const refreshed = tokenAtStart !== accessToken || (await tryRefresh());
 
     if (refreshed) {
       response = await rawRequest<T>(path, { ...options, retrying: true });
@@ -120,11 +121,13 @@ async function refresh(): Promise<boolean> {
     credentials: "same-origin",
   });
 
-  if (!response.ok) {
+  if (response.status === 401) {
+    if (accessToken) window.dispatchEvent(new Event("relay-session-expired"));
     accessToken = null;
     return false;
   }
 
+  if (!response.ok) throw new Error("Could not refresh the session.");
   const envelope = (await response.json()) as Envelope<{ token: string }>;
   accessToken = envelope.data?.token ?? null;
 

@@ -67,6 +67,18 @@ export default function LiveDashboard({ visible }: { visible: boolean }) {
     };
   }, [phase, loadAttempt]);
 
+  useEffect(() => {
+    function expired() {
+      setProjects(null);
+      setSelected(null);
+      setUser(null);
+      setError("Session expired. Sign in again.");
+      setPhase("signed-out");
+    }
+    window.addEventListener("relay-session-expired", expired);
+    return () => window.removeEventListener("relay-session-expired", expired);
+  }, []);
+
   async function signOut() {
     setSigningOut(true);
     setError(null);
@@ -121,6 +133,7 @@ export default function LiveDashboard({ visible }: { visible: boolean }) {
       {phase === "signed-out" && (
         <Auth
           onSignedIn={(signedIn) => {
+            setError(null);
             setUser(signedIn);
             setPhase("signed-in");
           }}
@@ -130,7 +143,7 @@ export default function LiveDashboard({ visible }: { visible: boolean }) {
       {error && (
         <div className="error" role="alert">
           {error}
-          {!projects && (
+          {phase === "signed-in" && !projects && (
             <button
               type="button"
               className="secondary"

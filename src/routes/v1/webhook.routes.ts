@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { AppInstance } from "../../types/app.js";
 import { requireUser } from "../../middleware/authenticate.js";
 import { projectIdParamSchema } from "../../validators/project.schema.js";
@@ -14,6 +15,12 @@ import {
   removeWebhook,
 } from "../../services/webhook.service.js";
 import { success } from "../../utils/response.js";
+
+const webhookViewQuery = z.object({ view: z.literal("metadata").optional() });
+function metadata(webhook: Awaited<ReturnType<typeof getWebhook>>) {
+  const { id, url, description, isActive, createdAt, updatedAt } = webhook;
+  return { id, url, description, isActive, createdAt, updatedAt };
+}
 
 /**
  * Webhook management — all behind a JWT.
@@ -65,6 +72,7 @@ export async function webhookRoutes(app: AppInstance): Promise<void> {
       schema: {
         tags: ["webhooks"],
         summary: "List endpoints",
+        querystring: webhookViewQuery,
         security: secured,
         params: projectIdParamSchema,
       },
@@ -74,7 +82,11 @@ export async function webhookRoutes(app: AppInstance): Promise<void> {
 
       const webhooks = await listWebhooks(projectId, request.user.sub);
 
-      return reply.send(success(webhooks));
+      return reply.send(
+        success(
+          webhookViewQuery.parse(request.query).view ? webhooks.map(metadata) : webhooks,
+        ),
+      );
     },
   );
 
@@ -103,6 +115,7 @@ export async function webhookRoutes(app: AppInstance): Promise<void> {
       schema: {
         tags: ["webhooks"],
         summary: "Update an endpoint",
+        querystring: webhookViewQuery,
         description:
           "The URL is re-validated here as well as on creation. Checking only at " +
           "creation would allow a harmless public URL to be registered and then " +
@@ -123,7 +136,9 @@ export async function webhookRoutes(app: AppInstance): Promise<void> {
         changes,
       );
 
-      return reply.send(success(webhook));
+      return reply.send(
+        success(webhookViewQuery.parse(request.query).view ? metadata(webhook) : webhook),
+      );
     },
   );
 

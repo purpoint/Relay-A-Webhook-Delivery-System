@@ -17,16 +17,7 @@ export function Webhooks({ projectId }: { projectId: string }) {
   const queryKey = [projectId, "webhooks"];
   const list = useQuery({
     queryKey,
-    queryFn: async () =>
-      (await api<Endpoint[]>(path)).map(
-        ({ id, url, description, isActive, createdAt }) => ({
-          id,
-          url,
-          description,
-          isActive,
-          createdAt,
-        }),
-      ),
+    queryFn: () => api<Endpoint[]>(path + "?view=metadata"),
   });
   const [action, setAction] = useState<Action | null>(null);
   const [secret, setSecret] = useState("");
@@ -90,7 +81,7 @@ export function Webhooks({ projectId }: { projectId: string }) {
               description: String(fields.get("description")).trim(),
             };
             if (endpoint)
-              await api(path + "/" + endpoint.id, {
+              await api(path + "/" + endpoint.id + "?view=metadata", {
                 method: "PATCH",
                 body: { ...body, isActive: fields.has("active") },
               });

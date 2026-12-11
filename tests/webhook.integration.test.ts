@@ -125,6 +125,26 @@ describe("listing and fetching", () => {
     expect(res.json().data).toHaveLength(2);
   });
 
+  it("omits signing secrets from dashboard list and edit responses", async () => {
+    const created = await createWebhook("http://127.0.0.1:4000/hook");
+    const path = `/api/v1/projects/${projectId}/webhooks`;
+    const list = await app.inject({
+      method: "GET",
+      url: path + "?view=metadata",
+      headers: auth(),
+    });
+    expect(list.json().data[0]).toMatchObject({ id: created.json().data.id });
+    expect(list.json().data[0]).not.toHaveProperty("secret");
+    const edit = await app.inject({
+      method: "PATCH",
+      url: path + "/" + created.json().data.id + "?view=metadata",
+      headers: auth(),
+      payload: { description: "Updated" },
+    });
+    expect(edit.json().data).toMatchObject({ description: "Updated" });
+    expect(edit.json().data).not.toHaveProperty("secret");
+  });
+
   it("returns 404 for a webhook that does not exist", async () => {
     const res = await app.inject({
       method: "GET",

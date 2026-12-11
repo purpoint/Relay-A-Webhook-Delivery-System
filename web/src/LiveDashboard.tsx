@@ -1,3 +1,5 @@
+import { Webhooks } from "./Webhooks";
+import { ApiKeys } from "./ApiKeys";
 import { Sidebar, type DashboardPage } from "./components/Sidebar";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -231,7 +233,6 @@ function Workspace({ project }: { project: Project }) {
   );
   return (
     <QueryClientProvider client={client}>
-      {" "}
       <div className="relay-workspace">
         <Sidebar
           activePage={activePage}
@@ -242,12 +243,7 @@ function Workspace({ project }: { project: Project }) {
         <div className="workspace-content">
           {activePage === "overview" && <Monitor key={project.id} project={project} />}
 
-          {activePage === "webhooks" && (
-            <section className="panel" style={{ padding: 24 }}>
-              <h2>Webhook Endpoints</h2>
-              <p className="muted">Endpoint management coming next.</p>
-            </section>
-          )}
+          {activePage === "webhooks" && <Webhooks projectId={project.id} />}
 
           {activePage === "deliveries" && (
             <section className="panel" style={{ padding: 24 }}>
@@ -256,12 +252,7 @@ function Workspace({ project }: { project: Project }) {
             </section>
           )}
 
-          {activePage === "api-keys" && (
-            <section className="panel" style={{ padding: 24 }}>
-              <h2>API Keys</h2>
-              <p className="muted">API key management coming next.</p>
-            </section>
-          )}
+          {activePage === "api-keys" && <ApiKeys projectId={project.id} />}
         </div>
       </div>
     </QueryClientProvider>

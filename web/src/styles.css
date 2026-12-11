@@ -691,8 +691,6 @@ select {
   }
 }
 
-
-
 /* Relay Workspace */
 
 .relay-workspace {
@@ -775,7 +773,9 @@ select {
   border-radius: 8px;
   text-align: left;
   font-size: 14px;
-  transition: background 0.2s, color 0.2s;
+  transition:
+    background 0.2s,
+    color 0.2s;
 }
 
 .sidebar-link:hover {
@@ -827,20 +827,135 @@ select {
     display: none;
   }
 }
-.management, dialog {padding:clamp(16px,3vw,28px); overflow-wrap:anywhere}
-.management header,.resource,.actions {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.management header {margin-bottom:20px}
-.resource {padding:18px 0;border-top:1px solid var(--line)}
-.resource h3 {font-size:1rem;margin:6px 0}
-.resource p,.resource small,.management>p {color:var(--muted)}
-.actions {justify-content:flex-start}
-.status-badge {display:inline-block;border-radius:6px;padding:3px 8px;background:var(--purple-tint);color:var(--primary-dark);font-size:12px;font-weight:650;text-transform:capitalize}
-.status-badge.active,.status-badge.delivered {background:#e0f5ef;color:#13624a}
-.status-badge.revoked,.status-badge.failed {background:#fae6ea;color:#85273a}
-dialog {max-width:min(480px,92vw);width:100%;border:1px solid var(--line);border-radius:14px;color:var(--text);box-shadow:0 16px 70px #16132833}
-dialog::backdrop {background:#16132870}
-dialog h2 {margin-bottom:16px}
-dialog fieldset {margin:0;padding:0;border:0}
-dialog label {display:block;font-weight:600;margin:10px 0}
-dialog input:not([type=checkbox]),.filter input {display:block;width:100%;border:1px solid #a9a6b6;border-radius:6px;padding:9px;margin:6px 0}
-dialog .actions {margin-top:18px}
+.management,
+dialog {
+  padding: clamp(16px, 3vw, 28px);
+  overflow-wrap: anywhere;
+}
+.management header,
+.resource,
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.management header {
+  margin-bottom: 20px;
+}
+.resource {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.resource h3 {
+  font-size: 1rem;
+  margin: 6px 0;
+}
+.resource p,
+.resource small,
+.management > p {
+  color: var(--muted);
+}
+.actions {
+  justify-content: flex-start;
+}
+.status-badge {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: var(--purple-tint);
+  color: var(--primary-dark);
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: capitalize;
+}
+.status-badge.active,
+.status-badge.delivered {
+  background: #e0f5ef;
+  color: #13624a;
+}
+.status-badge.revoked,
+.status-badge.failed {
+  background: #fae6ea;
+  color: #85273a;
+}
+dialog {
+  max-width: min(480px, 92vw);
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--text);
+  box-shadow: 0 16px 70px #16132833;
+}
+dialog::backdrop {
+  background: #16132870;
+}
+dialog h2 {
+  margin-bottom: 16px;
+}
+dialog fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+dialog label {
+  display: block;
+  font-weight: 600;
+  margin: 10px 0;
+}
+dialog input:not([type="checkbox"]),
+.filter input {
+  display: block;
+  width: 100%;
+  border: 1px solid #a9a6b6;
+  border-radius: 6px;
+  padding: 9px;
+  margin: 6px 0;
+}
+dialog .actions {
+  margin-top: 18px;
+}
+
+.filter,
+.badges {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.filter {
+  align-items: end;
+  padding-bottom: 18px;
+}
+.filter input {
+  margin-bottom: 0;
+}
+.event-details,
+.delivery-detail {
+  margin-top: 18px;
+}
+.event-details details {
+  padding: 12px 0;
+  border-block-start: 1px solid var(--line);
+}
+.event-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.event-details pre {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 12px;
+  background: var(--background);
+  border-radius: 8px;
+}
+.event-details h3,
+.event-details p,
+.event-details small,
+.event-details h4 {
+  margin: 10px 0;
+}
+.workspace-content > .metrics {
+  margin-block: 15px;
+}

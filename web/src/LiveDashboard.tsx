@@ -1,3 +1,4 @@
+import { Deliveries } from "./Deliveries";
 import { Webhooks } from "./Webhooks";
 import { ApiKeys } from "./ApiKeys";
 import { Sidebar, type DashboardPage } from "./components/Sidebar";
@@ -245,12 +246,7 @@ function Workspace({ project }: { project: Project }) {
 
           {activePage === "webhooks" && <Webhooks projectId={project.id} />}
 
-          {activePage === "deliveries" && (
-            <section className="panel" style={{ padding: 24 }}>
-              <h2>Delivery History</h2>
-              <p className="muted">Delivery history coming next.</p>
-            </section>
-          )}
+          {activePage === "deliveries" && <Deliveries projectId={project.id} />}
 
           {activePage === "api-keys" && <ApiKeys projectId={project.id} />}
         </div>

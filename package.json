@@ -42,6 +42,11 @@
     "distributed-systems"
   ],
   "license": "MIT",
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    }
+  },
   "dependencies": {
     "@fastify/cookie": "^11.1.2",
     "@fastify/helmet": "^13.1.0",

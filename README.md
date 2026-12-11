@@ -126,6 +126,10 @@ The script exits successfully when every delivery in the run is recorded as deli
 
 GitHub Actions runs typecheck, lint, integration tests against real Postgres and Redis, the frontend and backend builds, and the Docker image build. Vercel hosts the recorded benchmark, and Render hosts the temporary live backend. [Milestone roadmap](docs/milestone.md)
 
+On 12 December 2026, the backend's full and production-only npm audits and the frontend audit each reported **zero vulnerabilities**. A scoped npm override sets Prisma's transitive `effect` dependency to the patched version `3.22.1`. Prisma remains at `7.10.1`. [Security advisory](https://github.com/advisories/GHSA-7589-6fvf-x4pw) · [Dependency fix](https://github.com/purpoint/Relay-A-Webhook-Delivery-System/commit/e9fa808d5bffbdac1c5619fd854ffd048084b863)
+
+The fix passed **250 tests across 13 files**, typecheck, lint, production builds, and the Docker image build. Render deployed the fix successfully, and the live `/readyz` check confirmed PostgreSQL and Valkey were healthy. [CI run](https://github.com/purpoint/Relay-A-Webhook-Delivery-System/actions/runs/48855830121) · [Render deployment](https://dashboard.render.com/web/srv-dc5trgk9v7es73c0bb2g/deploys/dep-dce4mih5efls73akm2i0)
+
 | Read                                                        | Covers                                                                        |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | [Architecture](docs/Architecture.md)                        | Runtime components, delivery lifecycle, and recovery                          |

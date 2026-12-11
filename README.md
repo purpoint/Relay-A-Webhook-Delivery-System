@@ -45,9 +45,33 @@ npm run build:web
 npm run dev
 ```
 
-Open [the dashboard](http://localhost:3000) for the recorded benchmark, [the live monitor](http://localhost:3000/#live) for project metrics, or [Swagger UI](http://localhost:3000/docs/) to try the API. `GET /readyz` checks both datastores and returns 503 if either is unavailable.
+Open [the dashboard](http://localhost:3000) for the recorded benchmark, [the live monitor](http://localhost:3000/#live) for the authenticated workspace, or [Swagger UI](http://localhost:3000/docs/) to try the API. `GET /readyz` checks both datastores and returns 503 if either is unavailable.
 
 `npm run dev` runs the API, scheduler, and workers together. Use `npm run dev:api`, `npm run dev:scheduler`, and `npm run dev:worker` to run those roles separately.
+
+### Use the project workspace
+
+Open `/#live`, sign in or register, and create your first project. Select a project above the sidebar to switch workspaces. To develop the UI with hot reload, run `PORT=3100 npm run dev` and `npm run dev:web` in separate terminals. Vite forwards API requests to port 3100.
+
+| Page | Workflow |
+| --- | --- |
+| Overview | Inspect project event and delivery totals, backlog and all six delivery states. Success rate divides delivered by terminal deliveries (delivered + failed). A dash means the project has no terminal deliveries. |
+| Webhooks | Add a receiver URL and optional description. Copy the signing secret at creation. Edit or pause an endpoint, or confirm deletion to remove its deliveries and attempt history. |
+| Deliveries | Filter events by exact type, page through older records and inspect JSON payloads. Expand an endpoint delivery to see its HTTP results, errors and attempt durations. Replay a failed or delivered item to return it to the scheduler. |
+| API keys | Create a named publishing key and copy it before closing the dialog. The list shows prefixes and last-use information. Revocation immediately prevents new publishes with that key. |
+
+Publish an event using a project key supplied through your shell environment.
+
+```bash
+curl --request POST http://localhost:3000/api/v1/events \
+  --header "X-API-Key: $RELAY_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{"eventType":"invoice.created","payload":{"invoiceId":"example-42"}}'
+```
+
+**Live data and scope.** The React workspace uses the same-origin Fastify API. TanStack Query caches management reads within the selected project. Switching projects or signing out unmounts that workspace. Plaintext keys and newly issued signing secrets stay in transient component state. Access tokens stay in memory, and an HTTP-only rotating refresh cookie restores the session.
+
+The overview polls the monitor about once a second. Recharts plots the latest 60 observed Redis occupancy readings with server timestamps. Ready and in-flight jobs share one system-wide capacity limit. The chart starts collecting when the overview opens. The recorded benchmark remains available separately at `/#benchmark`.
 
 ### Docker Compose
 
